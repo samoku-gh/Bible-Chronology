@@ -1,0 +1,58 @@
+[
+  {
+    "id": "antediluvian",
+    "name": "До Потопа",
+    "rangeLabel": "4026—2370 до н. э.",
+    "yearStart": -4026,
+    "yearEnd": -2370,
+    "color": "#5c6bc0"
+  },
+  {
+    "id": "patriarchs",
+    "name": "Патриархи и Египет",
+    "rangeLabel": "2018—1513 до н. э.",
+    "yearStart": -2018,
+    "yearEnd": -1513,
+    "color": "#00897b"
+  },
+  {
+    "id": "canaan-judges",
+    "name": "Ханаан и судьи",
+    "rangeLabel": "1473—1117 до н. э.",
+    "yearStart": -1473,
+    "yearEnd": -1117,
+    "color": "#7cb342"
+  },
+  {
+    "id": "kingdoms",
+    "name": "Царства Израиль и Иудея",
+    "rangeLabel": "1070—607 до н. э.",
+    "yearStart": -1070,
+    "yearEnd": -607,
+    "color": "#fb8c00"
+  },
+  {
+    "id": "exile-return",
+    "name": "Плен и восстановление",
+    "rangeLabel": "539—443 до н. э.",
+    "yearStart": -539,
+    "yearEnd": -443,
+    "color": "#8e24aa"
+  },
+  {
+    "id": "jesus-ministry",
+    "name": "Служение Иисуса",
+    "rangeLabel": "ок. 2 до н. э. — 33 н. э.",
+    "yearStart": -2,
+    "yearEnd": 33,
+    "color": "#e53935"
+  },
+  {
+    "id": "early-christianity",
+    "name": "Раннее христианство",
+    "rangeLabel": "33—ок. 100 н. э.",
+    "yearStart": 33,
+    "yearEnd": 100,
+    "color": "#1e88e5"
+  }
+]
