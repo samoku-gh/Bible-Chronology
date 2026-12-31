@@ -28,7 +28,7 @@ type RenderItem =
   | { kind: 'single'; key: string; event: TimelineEvent; x: number; lane: number }
   | { kind: 'cluster'; key: string; events: TimelineEvent[]; x: number; lane: number; color: string; label: string };
 
-function getTouchDistance(touches: TouchList): number {
+function getTouchDistance(touches: React.TouchList): number {
   const dx = touches[0].clientX - touches[1].clientX;
   const dy = touches[0].clientY - touches[1].clientY;
   return Math.hypot(dx, dy);
