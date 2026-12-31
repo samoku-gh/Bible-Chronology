@@ -20,6 +20,9 @@ export function ToolsFab({
 
   if (hidden) return null;
 
+  const maxZoom = scaleMode === 'proportional' ? 20 : 4;
+  const step = scaleMode === 'proportional' ? 0.5 : 0.25;
+
   return (
     <div className="tools-fab-wrap">
       {open && (
@@ -30,14 +33,20 @@ export function ToolsFab({
               <button
                 type="button"
                 className={scaleMode === 'even' ? 'seg-btn active' : 'seg-btn'}
-                onClick={() => onScaleModeChange('even')}
+                onClick={() => {
+                  onScaleModeChange('even');
+                  onZoomChange(1);
+                }}
               >
                 Равномерно
               </button>
               <button
                 type="button"
                 className={scaleMode === 'proportional' ? 'seg-btn active' : 'seg-btn'}
-                onClick={() => onScaleModeChange('proportional')}
+                onClick={() => {
+                  onScaleModeChange('proportional');
+                  onZoomChange(1);
+                }}
               >
                 По годам
               </button>
@@ -50,7 +59,7 @@ export function ToolsFab({
               <button
                 type="button"
                 className="zoom-btn"
-                onClick={() => onZoomChange(Math.max(0.5, +(zoom - 0.25).toFixed(2)))}
+                onClick={() => onZoomChange(Math.max(0.5, +(zoom - step).toFixed(2)))}
                 aria-label="Уменьшить масштаб"
               >
                 −
@@ -58,9 +67,9 @@ export function ToolsFab({
               <input
                 type="range"
                 min={0.5}
-                max={4}
-                step={0.05}
-                value={zoom}
+                max={maxZoom}
+                step={scaleMode === 'proportional' ? 0.25 : 0.05}
+                value={Math.min(zoom, maxZoom)}
                 onChange={(e) => onZoomChange(parseFloat(e.target.value))}
                 className="zoom-slider"
                 aria-label="Ползунок масштаба"
@@ -68,7 +77,7 @@ export function ToolsFab({
               <button
                 type="button"
                 className="zoom-btn"
-                onClick={() => onZoomChange(Math.min(4, +(zoom + 0.25).toFixed(2)))}
+                onClick={() => onZoomChange(Math.min(maxZoom, +(zoom + step).toFixed(2)))}
                 aria-label="Увеличить масштаб"
               >
                 +
@@ -83,7 +92,9 @@ export function ToolsFab({
           >
             Сбросить масштаб (100%)
           </button>
-          <p className="tools-hint">Можно масштабировать двумя пальцами прямо по шкале</p>
+          <p className="tools-hint">
+            В режиме «По годам» нажмите на группу событий или раздвиньте двумя пальцами
+          </p>
         </div>
       )}
 

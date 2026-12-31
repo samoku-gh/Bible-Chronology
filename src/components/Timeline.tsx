@@ -20,10 +20,32 @@ const PRECISION_LABELS: Record<Precision, string> = {
   range: 'период',
 };
 
-function getTouchDistance(touches: React.TouchList): number {
+const CARD_WIDTH = 168;
+const CARD_GAP = 14;
+const PADDING_X = 110;
+
+type RenderItem =
+  | { kind: 'single'; key: string; event: TimelineEvent; x: number; lane: number }
+  | { kind: 'cluster'; key: string; events: TimelineEvent[]; x: number; lane: number; color: string; label: string };
+
+function getTouchDistance(touches: TouchList): number {
   const dx = touches[0].clientX - touches[1].clientX;
   const dy = touches[0].clientY - touches[1].clientY;
   return Math.hypot(dx, dy);
+}
+
+function formatYearTick(year: number): string {
+  if (year < 0) return `${Math.abs(year)} до н. э.`;
+  if (year === 0) return '1 н. э.';
+  return `${year} н. э.`;
+}
+
+function buildShortRange(events: TimelineEvent[]): string {
+  const first = events[0];
+  const last = events[events.length - 1];
+  if (!first || !last) return '';
+  if (first.id === last.id) return first.dateLabel;
+  return `${formatYearTick(Math.round(first.yearStart))} — ${formatYearTick(Math.round(last.yearEnd ?? last.yearStart))}`;
 }
 
 export function Timeline({
@@ -45,6 +67,8 @@ export function Timeline({
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
 
+  const maxZoom = scaleMode === 'proportional' ? 20 : 4;
+
   useEffect(() => {
     if (!selectedEventId) return;
     const node = itemRefs.current.get(selectedEventId);
@@ -55,33 +79,131 @@ export function Timeline({
 
   const layout = useMemo(() => {
     if (events.length === 0) {
-      return { width: 800, positions: [] as { event: TimelineEvent; x: number; lane: number }[] };
+      return {
+        width: window.innerWidth,
+        items: [] as RenderItem[],
+        dots: [] as { event: TimelineEvent; x: number }[],
+        ticks: [] as { label: string; x: number }[],
+      };
     }
 
-    const paddingX = 120;
     if (scaleMode === 'even') {
-      const step = 196 * zoom;
-      const width = Math.max(window.innerWidth, paddingX * 2 + (events.length - 1) * step);
-      const positions = events.map((event, idx) => ({
+      const clampedZoom = Math.min(4, zoom);
+      const step = Math.max(106, 194 * clampedZoom);
+      const width = Math.max(window.innerWidth, PADDING_X * 2 + Math.max(0, events.length - 1) * step);
+      const items: RenderItem[] = events.map((event, idx) => ({
+        kind: 'single',
+        key: event.id,
         event,
-        x: paddingX + idx * step,
+        x: PADDING_X + idx * step,
         lane: idx % 2,
       }));
-      return { width, positions };
+      const dots = events.map((event, idx) => ({
+        event,
+        x: PADDING_X + idx * step,
+      }));
+      return { width, items, dots, ticks: [] };
     }
 
+    // Proportional mode: true timeline positions + collision-free clustering
     const minYear = Math.min(...events.map((e) => e.yearStart));
     const maxYear = Math.max(...events.map((e) => e.yearEnd ?? e.yearStart));
-    const span = Math.max(10, maxYear - minYear);
-    const width = Math.max(window.innerWidth, 3000 * zoom);
-    const usable = width - paddingX * 2;
-    const positions = events.map((event, idx) => ({
+    const span = Math.max(5, maxYear - minYear);
+    const width = Math.max(window.innerWidth, Math.round(1400 * zoom));
+    const usable = width - PADDING_X * 2;
+    const yearToX = (y: number) => PADDING_X + ((y - minYear) / span) * usable;
+
+    const dots = events.map((event) => ({
       event,
-      x: paddingX + ((event.yearStart - minYear) / span) * usable,
-      lane: idx % 3,
+      x: yearToX(event.yearStart),
     }));
-    return { width, positions };
-  }, [events, scaleMode, zoom]);
+
+    // Build year ticks adaptively based on pixels-per-year
+    const pxPerYear = usable / span;
+    const tickCandidates = [1, 2, 5, 10, 25, 50, 100, 200, 250, 500, 1000];
+    const tickStep = tickCandidates.find((s) => s * pxPerYear >= 120) ?? 1000;
+    const ticks: { label: string; x: number }[] = [];
+    const firstTick = Math.ceil(minYear / tickStep) * tickStep;
+    for (let y = firstTick; y <= maxYear; y += tickStep) {
+      ticks.push({ label: formatYearTick(y), x: yearToX(y) });
+    }
+
+    // Group events that would overlap even across 2 staggered lanes
+    const minClusterDist = (CARD_WIDTH + CARD_GAP) / 2;
+    const groups: TimelineEvent[][] = [];
+    for (const ev of events) {
+      const x = yearToX(ev.yearStart);
+      const lastGroup = groups[groups.length - 1];
+      if (lastGroup) {
+        const lastX = yearToX(lastGroup[lastGroup.length - 1].yearStart);
+        if (x - lastX < minClusterDist) {
+          lastGroup.push(ev);
+          continue;
+        }
+      }
+      groups.push([ev]);
+    }
+
+    // Assign lanes with strict non-overlapping right-edge tracking
+    const laneRightEdges = [-Infinity, -Infinity];
+    const items: RenderItem[] = groups.map((group, gi) => {
+      const avgX = group.reduce((sum, ev) => sum + yearToX(ev.yearStart), 0) / group.length;
+      const half = CARD_WIDTH / 2 + CARD_GAP / 2;
+
+      let lane = 0;
+      if (avgX - half >= laneRightEdges[0]) {
+        lane = 0;
+      } else if (avgX - half >= laneRightEdges[1]) {
+        lane = 1;
+      } else {
+        lane = laneRightEdges[0] <= laneRightEdges[1] ? 0 : 1;
+      }
+
+      const clampedX = Math.max(avgX, laneRightEdges[lane] + half);
+      laneRightEdges[lane] = clampedX + half;
+
+      if (group.length === 1) {
+        return {
+          kind: 'single',
+          key: group[0].id,
+          event: group[0],
+          x: clampedX,
+          lane,
+        };
+      }
+
+      const color = eraMap.get(group[0].eraId)?.color ?? '#64748b';
+      return {
+        kind: 'cluster',
+        key: `cluster-${gi}-${group[0].id}`,
+        events: group,
+        x: clampedX,
+        lane,
+        color,
+        label: buildShortRange(group),
+      };
+    });
+
+    return { width, items, dots, ticks };
+  }, [events, eraMap, scaleMode, zoom]);
+
+  const handleClusterClick = (group: TimelineEvent[], clusterX: number) => {
+    const nextZoom = Math.min(maxZoom, +(zoom * 2.4).toFixed(2));
+    const ratio = layout.width > 0 ? clusterX / layout.width : 0.5;
+    onZoomChange(nextZoom);
+
+    // If we're already at max zoom, just open the first event in the cluster
+    if (nextZoom === zoom && group[0]) {
+      onSelectEvent(group[0].id);
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      const scroller = scrollRef.current;
+      if (!scroller) return;
+      scroller.scrollLeft = Math.max(0, ratio * scroller.scrollWidth - scroller.clientWidth / 2);
+    });
+  };
 
   const handleTouchStart = (e: ReactTouchEvent<HTMLDivElement>) => {
     if (e.touches.length === 2 && scrollRef.current) {
@@ -103,7 +225,7 @@ export function Timeline({
     if (e.touches.length === 2 && pinchRef.current && scrollRef.current) {
       const dist = getTouchDistance(e.touches);
       const factor = dist / pinchRef.current.startDist;
-      const nextZoom = Math.max(0.5, Math.min(4, +(pinchRef.current.startZoom * factor).toFixed(3)));
+      const nextZoom = Math.max(0.5, Math.min(maxZoom, +(pinchRef.current.startZoom * factor).toFixed(3)));
       onZoomChange(nextZoom);
 
       const scroller = scrollRef.current;
@@ -130,6 +252,8 @@ export function Timeline({
     );
   }
 
+  const eventsLayerHeight = 250;
+
   return (
     <main
       className="timeline-fullscreen"
@@ -141,17 +265,48 @@ export function Timeline({
     >
       <div className="timeline-scroll" ref={scrollRef}>
         <div className="timeline-canvas" style={{ width: `${layout.width}px` }}>
-          <div className="lane-label lane-label-top">События</div>
+          <div className="lane-label lane-label-top">
+            {scaleMode === 'even' ? 'События (равномерно)' : `События (по годам · ${Math.round(zoom * 100)}%)`}
+          </div>
 
-          <div className="events-layer">
-            {layout.positions.map(({ event, x, lane }) => {
+          <div className="events-layer" style={{ height: `${eventsLayerHeight}px` }}>
+            {layout.items.map((item) => {
+              const topOffset = item.lane === 0 ? 12 : 122;
+              const stemHeight = eventsLayerHeight - topOffset;
+
+              if (item.kind === 'cluster') {
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className="event-node cluster-node"
+                    style={{
+                      left: `${item.x}px`,
+                      top: `${topOffset}px`,
+                      width: `${CARD_WIDTH}px`,
+                      '--era-color': item.color,
+                      '--stem-height': `${stemHeight}px`,
+                    } as CSSProperties}
+                    onClick={() => handleClusterClick(item.events, item.x)}
+                  >
+                    <div className="event-node-meta">
+                      <span className="event-date">{item.events.length} событий</span>
+                      <span className="precision-tag">приблизить +</span>
+                    </div>
+                    <div className="event-title">{item.label}</div>
+                    <span className="node-stem" aria-hidden="true" />
+                  </button>
+                );
+              }
+
+              const { event } = item;
               const era = eraMap.get(event.eraId);
               const color = era?.color ?? '#64748b';
               const isSelected = event.id === selectedEventId;
-              const topOffset = scaleMode === 'even' ? (lane === 0 ? 12 : 124) : 10 + lane * 96;
+
               return (
                 <button
-                  key={event.id}
+                  key={item.key}
                   type="button"
                   ref={(el) => {
                     if (el) itemRefs.current.set(event.id, el);
@@ -159,9 +314,11 @@ export function Timeline({
                   }}
                   className={`event-node ${isSelected ? 'selected' : ''} precision-${event.precision}`}
                   style={{
-                    left: `${x}px`,
+                    left: `${item.x}px`,
                     top: `${topOffset}px`,
+                    width: `${CARD_WIDTH}px`,
                     '--era-color': color,
+                    '--stem-height': `${stemHeight}px`,
                   } as CSSProperties}
                   onClick={() => onSelectEvent(event.id)}
                 >
@@ -172,13 +329,21 @@ export function Timeline({
                     )}
                   </div>
                   <div className="event-title">{event.title}</div>
+                  <span className="node-stem" aria-hidden="true" />
                 </button>
               );
             })}
           </div>
 
-          <div className="axis-line" aria-hidden="true">
-            {layout.positions.map(({ event, x }) => {
+          <div className="axis-track" aria-hidden="true">
+            <div className="axis-line" />
+            {layout.ticks.map((tick) => (
+              <div key={tick.label} className="axis-tick" style={{ left: `${tick.x}px` }}>
+                <span className="axis-tick-mark" />
+                <span className="axis-tick-label">{tick.label}</span>
+              </div>
+            ))}
+            {layout.dots.map(({ event, x }) => {
               const era = eraMap.get(event.eraId);
               const isSelected = event.id === selectedEventId;
               return (
